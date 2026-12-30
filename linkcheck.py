@@ -7,9 +7,11 @@ block automated checks, and internal redirects, each with the pages that use the
 
   python3 linkcheck.py https://example.com
   python3 linkcheck.py https://example.com --max-pages 50 --out report.json
+  python3 linkcheck.py https://example.com --format md
 """
 import argparse
 import concurrent.futures as cf
+import html
 import json
 import os
 import re
@@ -101,15 +103,34 @@ def check(u):
     return -1, u, "failed"
 
 
+def markdown_report(broken):
+    """Render one row per broken link, with all its referring pages."""
+    def cell(url):
+        escaped = html.escape(url, quote=False).replace("|", "&#124;").replace("`", "&#96;")
+        return f"<code>{escaped}</code>"
+
+    if not broken:
+        return "No broken links found.\n"
+
+    lines = ["| Broken link | Status | Linked from |", "| --- | --- | --- |"]
+    for row in broken:
+        pages = "<br>".join(cell(page) for page in row["pages"])
+        lines.append(f'| {cell(row["url"])} | {row["status"]} | {pages} |')
+    return "\n".join(lines) + "\n"
+
+
 def main():
     global SITE, HOST, MAX_PAGES
     ap = argparse.ArgumentParser(description="Check every link on a WordPress site.")
     ap.add_argument("site", nargs="?", default=SITE, help="site root, e.g. https://example.com (or set SITE)")
     ap.add_argument("--max-pages", type=int, default=MAX_PAGES, help="stop crawling after this many pages (default 600)")
-    ap.add_argument("--out", default="link-check.json", help="where to write the JSON report")
+    ap.add_argument("--format", choices=("json", "md"), default="json", help="report format (default: json)")
+    ap.add_argument("--out", help="report path (default: link-check.json or link-check.md)")
     args = ap.parse_args()
     if not args.site:
         ap.error("give the site URL, e.g. python3 linkcheck.py https://example.com")
+    if args.out is None:
+        args.out = f"link-check.{args.format}"
     SITE, MAX_PAGES = args.site.rstrip("/"), args.max_pages
     HOST = urlparse(SITE).netloc
     t0 = time.time()
@@ -162,13 +183,16 @@ def main():
     broken, soft, redirects = [], [], []
     for u in targets:
         code, final, note = results[u]
+        pages_for_link = sorted(links[u])
         row = {"url": u, "status": code, "text": anchors.get(u, ""), "internal": is_internal(u),
-               "pages": sorted(links[u])[:15], "page_count": len(links[u])}
+               "pages": pages_for_link[:15], "page_count": len(pages_for_link)}
         if note and code != -1:  # includes code 0 = soft timeout
             row["note"] = note
             soft.append(row)
         elif code == -1 or code >= 400:
             row["note"] = note
+            if args.format == "md":
+                row["pages"] = pages_for_link
             broken.append(row)
         elif norm(final).rstrip("/") != u.rstrip("/") and is_internal(u):
             row["final"] = final
@@ -189,8 +213,11 @@ def main():
     folder = os.path.dirname(args.out)
     if folder:
         os.makedirs(folder, exist_ok=True)
-    with open(args.out, "w") as f:
-        json.dump(out, f, indent=1)
+    with open(args.out, "w", encoding="utf-8") as f:
+        if args.format == "md":
+            f.write(markdown_report(out["broken"]))
+        else:
+            json.dump(out, f, indent=1)
     print(json.dumps({k: out[k] for k in ("pages_crawled", "links_checked", "broken_count")}))
 
 

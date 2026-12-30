@@ -23,7 +23,18 @@ python3 linkcheck.py https://example.com
 python3 linkcheck.py https://example.com --max-pages 50 --out report/link-check.json
 ```
 
-Output (short):
+For a Markdown table you can paste into an issue, run:
+
+```sh
+python3 linkcheck.py https://example.com --format md
+```
+
+This writes `link-check.md` (or the path passed to `--out`). Each broken link
+gets one row with its status and all referring pages. Use the default JSON
+report for unverified links and internal redirects. Both formats print the
+same short JSON summary to stdout.
+
+JSON report (short):
 
 ```json
 {
